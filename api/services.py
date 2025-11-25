@@ -40,86 +40,26 @@ class CaptchaService:
         return hashlib.sha256(json_str.encode("utf-8")).hexdigest()
     
     def find_nonce(self, question: str, timestamp: int) -> Tuple[int, Dict[str, Any], str]:
-        """Find nonce that satisfies proof-of-work requirements with optimized multi-strategy approach"""
-        logger.info(f"🔎 Starting nonce calculation for question: {question}")
-        
-        # Strategy 1: Try small primes first (often successful)
-        small_primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97]
-        logger.info("🎯 Trying small primes first...")
-        
-        for prime in small_primes:
-            payload = {
-                "question": question,
-                "time": timestamp,
-                "nonce": prime
-            }
-            
-            hash_val = self.sha256_hash(payload)
-            
-            if hash_val.startswith("0000"):
-                logger.info(f"✅ Found valid nonce (small prime): {prime}")
-                logger.info(f"🔐 Hash: {hash_val}")
-                return prime, payload, hash_val
-        
-        # Strategy 2: Optimized range search with better probability distribution
-        logger.info("🔄 Trying optimized range search...")
-        import random
-        
-        # Use more efficient ranges based on prime density
-        ranges = [
-            (100, 500),      # High density
-            (500, 2000),     # Medium density
-            (2000, 10000),   # Good balance
-            (10000, 50000),  # Larger primes
-            (50000, 200000), # Even larger
-        ]
-        
-        for start, end in ranges:
-            # Try 1000 random candidates per range
-            for _ in range(1000):
-                nonce = random.randint(start, end)
-                if self.is_prime(nonce):
-                    payload = {
-                        "question": question,
-                        "time": timestamp,
-                        "nonce": nonce
-                    }
-                    
-                    hash_val = self.sha256_hash(payload)
-                    
-                    if hash_val.startswith("0000"):
-                        logger.info(f"✅ Found valid nonce (range {start}-{end}): {nonce}")
-                        logger.info(f"🔐 Hash: {hash_val}")
-                        return nonce, payload, hash_val
-        
-        # Strategy 3: Brute force systematic search as fallback
-        logger.info("🔄 Trying systematic search fallback...")
+		
         nonce = 2
-        attempts = 0
         
-        while attempts < 500000:  # Reduced limit for faster timeout
-            attempts += 1
-            if attempts % 25000 == 0:
-                logger.info(f"⏳ Systematic search attempt #{attempts}, current nonce: {nonce}")
-            
-            if self.is_prime(nonce):
-                payload = {
-                    "question": question,
-                    "time": timestamp,
-                    "nonce": nonce
-                }
-                
-                hash_val = self.sha256_hash(payload)
-                
-                if hash_val.startswith("0000"):
-                    logger.info(f"✅ Found valid nonce (systematic): {nonce} after {attempts} attempts")
-                    logger.info(f"🔐 Hash: {hash_val}")
-                    return nonce, payload, hash_val
-            
+        logger.info(f"🔎 Starting nonce calculation for question: {question}")
+
+        verify_obj = {
+            "question": question,
+            "time": timestamp,
+            "nonce": nonce
+        }
+
+        current_hash = self.sha256_hash(verify_obj)
+
+        # Loop until hash starts with "0000" AND nonce is prime
+        while not current_hash.startswith("0000") or not self.is_prime(nonce):
             nonce += 1
-            
-        logger.error("❌ Nonce calculation timeout after 500K attempts")
-        raise TimeoutError("CAPTCHA solving timeout - unable to find valid nonce")
+            verify_obj["nonce"] = nonce
+            current_hash = self.sha256_hash(verify_obj)
+
+        return nonce, verify_obj, current_hash
     
     def fetch_captcha_challenge(self) -> Tuple[str, int]:
         """Fetch CAPTCHA challenge from SIMIT API"""
